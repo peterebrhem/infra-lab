@@ -82,3 +82,45 @@
       ansible.builtin.service:
         name: postgresql
         state: restarted
+
+- name: App servers
+  hosts: apps
+  become: true
+
+  tasks:
+    - name: Install Python tools
+      ansible.builtin.dnf:
+        name:
+          - python3
+          - python3-pip
+          - python3-packaging
+        state: present
+
+    - name: Create the app folder
+      ansible.builtin.file:
+        path: /opt/notesapp
+        state: directory
+        mode: "0755"
+
+    - name: Install the app's packages in a virtual environment
+      ansible.builtin.pip:
+        name:
+          - flask
+          - gunicorn
+          - "psycopg[binary]"
+        virtualenv: /opt/notesapp/venv
+        virtualenv_command: "python3 -m venv"
+
+    - name: Copy the app code
+      ansible.builtin.copy:
+        src: app.py
+        dest: /opt/notesapp/app.py
+        mode: "0644"
+
+    - name: Write the app's settings file
+      ansible.builtin.template:
+        src: notesapp.env.j2
+        dest: /etc/notesapp.env
+        owner: root
+        group: root
+        mode: "0600"

@@ -57,3 +57,50 @@
       ansible.builtin.service:
         name: chronyd
         state: restarted
+
+- name: Firewall rules for all servers
+  hosts: all
+  become: true
+  tasks:
+    - name: Close cockpit (unused web admin panel)
+      ansible.posix.firewalld:
+        service: cockpit
+        state: disabled
+        permanent: true
+        immediate: true
+
+- name: Firewall rules for the gateway
+  hosts: gateways
+  become: true
+  tasks:
+    - name: Allow web traffic from anyone
+      ansible.posix.firewalld:
+        service: http
+        state: enabled
+        permanent: true
+        immediate: true
+
+- name: Firewall rules for the app servers
+  hosts: apps
+  become: true
+  tasks:
+    - name: Allow the app port only from the gateway
+      ansible.posix.firewalld:
+        rich_rule: 'rule family="ipv4" source address="10.10.10.10/32" port port="8000" protocol="tcp" accept'
+        state: enabled
+        permanent: true
+        immediate: true
+
+- name: Firewall rules for the ops server
+  hosts: opsservers
+  become: true
+  tasks:
+    - name: Allow the database only from the app servers
+      ansible.posix.firewalld:
+        rich_rule: 'rule family="ipv4" source address="{{ item }}/32" port port="5432" protocol="tcp" accept'
+        state: enabled
+        permanent: true
+        immediate: true
+      loop:
+        - 10.10.10.21
+        - 10.10.10.22

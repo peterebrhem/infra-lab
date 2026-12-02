@@ -18,6 +18,13 @@
         state: started
         enabled: true
 
+    - name: Let chrony jump the clock any time it is far off
+      ansible.builtin.lineinfile:
+        path: /etc/chrony.conf
+        regexp: '^makestep'
+        line: 'makestep 1.0 -1'
+      notify: Restart chronyd
+
     - name: Make sure the firewall is running and starts at boot
       ansible.builtin.service:
         name: firewalld
@@ -44,4 +51,9 @@
     - name: Restart sshd
       ansible.builtin.service:
         name: sshd
+        state: restarted
+
+    - name: Restart chronyd
+      ansible.builtin.service:
+        name: chronyd
         state: restarted

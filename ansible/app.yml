@@ -1,0 +1,84 @@
+- name: Database on the ops server
+  hosts: opsservers
+  become: true
+
+  tasks:
+    - name: Install PostgreSQL
+      ansible.builtin.dnf:
+        name: postgresql-server
+        state: present
+
+    - name: Set up the database files (first time only)
+      ansible.builtin.command: postgresql-setup --initdb
+      args:
+        creates: /var/lib/pgsql/data/PG_VERSION
+
+    - name: Make sure PostgreSQL is running and starts at boot
+      ansible.builtin.service:
+        name: postgresql
+        state: started
+        enabled: true
+
+    - name: Install a helper Ansible needs to switch users
+      ansible.builtin.dnf:
+        name: acl
+        state: present
+
+    - name: Check if the app's database user exists
+      ansible.builtin.command: psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='appuser'"
+      args:
+        chdir: /tmp
+      become_user: postgres
+      register: user_check
+      changed_when: false
+
+    - name: Create the app's database user
+      ansible.builtin.command: psql -c "CREATE ROLE appuser LOGIN PASSWORD '{{ vault_db_password }}'"
+      args:
+        chdir: /tmp
+      become_user: postgres
+      when: user_check.stdout != "1"
+      no_log: true
+
+    - name: Check if the notes database exists
+      ansible.builtin.command: psql -tAc "SELECT 1 FROM pg_database WHERE datname='notes'"
+      args:
+        chdir: /tmp
+      become_user: postgres
+      register: db_check
+      changed_when: false
+
+    - name: Create the notes database
+      ansible.builtin.command: createdb -O appuser notes
+      args:
+        chdir: /tmp
+      become_user: postgres
+      when: db_check.stdout != "1"
+
+    - name: Create the notes table
+      ansible.builtin.command: psql -d notes -c "CREATE TABLE IF NOT EXISTS notes (id serial PRIMARY KEY, text text NOT NULL, created timestamptz NOT NULL DEFAULT now()); ALTER TABLE notes OWNER TO appuser;"
+      args:
+        chdir: /tmp
+      become_user: postgres
+      changed_when: false
+
+    - name: Listen on the network, not just this server
+      ansible.builtin.lineinfile:
+        path: /var/lib/pgsql/data/postgresql.conf
+        regexp: "^#?listen_addresses"
+        line: "listen_addresses = '*'"
+      notify: Restart postgresql
+
+    - name: Allow the app servers to log in with a password
+      ansible.builtin.blockinfile:
+        path: /var/lib/pgsql/data/pg_hba.conf
+        block: |
+          host notes appuser 10.10.10.21/32 scram-sha-256
+          host notes appuser 10.10.10.22/32 scram-sha-256
+      notify: Restart postgresql
+
+  handlers:
+    - name: Restart postgresql
+      ansible.builtin.service:
+        name: postgresql
+        state: restarted

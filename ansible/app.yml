@@ -110,12 +110,14 @@
           - "psycopg[binary]"
         virtualenv: /opt/notesapp/venv
         virtualenv_command: "python3 -m venv"
+      notify: Restart notesapp
 
     - name: Copy the app code
       ansible.builtin.copy:
         src: app.py
         dest: /opt/notesapp/app.py
         mode: "0644"
+      notify: Restart notesapp
 
     - name: Write the app's settings file
       ansible.builtin.template:
@@ -124,3 +126,74 @@
         owner: root
         group: root
         mode: "0600"
+      notify: Restart notesapp
+
+    - name: Install the systemd service file
+      ansible.builtin.copy:
+        src: notesapp.service
+        dest: /etc/systemd/system/notesapp.service
+        mode: "0644"
+      notify: Restart notesapp
+
+    - name: Make sure the app is running and starts at boot
+      ansible.builtin.systemd_service:
+        name: notesapp
+        state: started
+        enabled: true
+        daemon_reload: true
+
+    - name: Apply any pending restart now
+      ansible.builtin.meta: flush_handlers
+
+    - name: Wait until the app reports healthy
+      ansible.builtin.uri:
+        url: http://localhost:8000/health
+      register: health
+      until: health.status == 200
+      retries: 10
+      delay: 3
+
+  handlers:
+    - name: Restart notesapp
+      ansible.builtin.systemd_service:
+        name: notesapp
+        state: restarted
+        daemon_reload: true
+- name: Load balancer on the gateway
+  hosts: gateways
+  become: true
+
+  tasks:
+    - name: Install NGINX and SELinux tools
+      ansible.builtin.dnf:
+        name:
+          - nginx
+          - python3-libselinux
+          - python3-libsemanage
+        state: present
+
+    - name: Allow NGINX to connect to the app servers (SELinux)
+      ansible.posix.seboolean:
+        name: httpd_can_network_connect
+        state: true
+        persistent: true
+
+    - name: Install the load balancer config
+      ansible.builtin.copy:
+        src: nginx.conf
+        dest: /etc/nginx/nginx.conf
+        mode: "0644"
+        validate: nginx -t -c %s
+      notify: Reload nginx
+
+    - name: Make sure NGINX is running and starts at boot
+      ansible.builtin.service:
+        name: nginx
+        state: started
+        enabled: true
+
+  handlers:
+    - name: Reload nginx
+      ansible.builtin.service:
+        name: nginx
+        state: reloaded

@@ -1,0 +1,21 @@
+[Unit]
+Description=Notes app (Flask via Gunicorn)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=appsvc
+Group=appsvc
+WorkingDirectory=/opt/notesapp
+EnvironmentFile=/etc/notesapp.env
+ExecStart=/opt/notesapp/venv/bin/gunicorn --bind 0.0.0.0:8000 --workers 2 app:app
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

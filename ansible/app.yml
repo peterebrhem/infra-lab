@@ -85,6 +85,7 @@
 
 - name: App servers
   hosts: apps
+  serial: 1
   become: true
 
   tasks:
